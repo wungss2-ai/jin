@@ -1,0 +1,448 @@
+ChatGPT Plus
+
+
+
+
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>바운스볼 게임</title>
+  <style>
+    :root {
+      --bg1: #0f172a;
+      --bg2: #1e293b;
+      --panel: rgba(255,255,255,.10);
+      --text: #f8fafc;
+      --accent: #38bdf8;
+      --accent2: #facc15;
+      --danger: #fb7185;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      font-family: Arial, "Noto Sans KR", sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 20% 20%, #0ea5e9 0, transparent 25%),
+        radial-gradient(circle at 80% 10%, #7c3aed 0, transparent 22%),
+        linear-gradient(135deg, var(--bg1), var(--bg2));
+      overflow: hidden;
+    }
+    .wrap {
+      width: min(94vw, 980px);
+      text-align: center;
+    }
+    h1 {
+      margin: 0 0 10px;
+      font-size: clamp(28px, 4vw, 46px);
+      letter-spacing: -1px;
+    }
+    .info {
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .badge {
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: var(--panel);
+      backdrop-filter: blur(8px);
+      font-weight: 700;
+    }
+    canvas {
+      width: 100%;
+      height: auto;
+      display: block;
+      border: 2px solid rgba(255,255,255,.28);
+      border-radius: 22px;
+      background: linear-gradient(#dbeafe 0 68%, #bbf7d0 68% 100%);
+      box-shadow: 0 20px 70px rgba(0,0,0,.38);
+      touch-action: none;
+    }
+    .help {
+      margin: 12px 0 0;
+      color: #dbeafe;
+      font-size: 14px;
+      line-height: 1.6;
+    }
+    .controls {
+      margin-top: 12px;
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+    }
+    button {
+      border: 0;
+      border-radius: 14px;
+      padding: 12px 18px;
+      font-size: 18px;
+      font-weight: 800;
+      color: #0f172a;
+      background: #f8fafc;
+      box-shadow: 0 6px 18px rgba(0,0,0,.18);
+      cursor: pointer;
+      user-select: none;
+    }
+    button:active { transform: translateY(2px); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>바운스볼 게임</h1>
+
+    <div class="info">
+      <div class="badge">점수: <span id="score">0</span></div>
+      <div class="badge">최고 점수: <span id="best">0</span></div>
+      <div class="badge">목숨: <span id="life">3</span></div>
+    </div>
+
+    <canvas id="game" width="900" height="520" aria-label="바운스볼 게임 화면"></canvas>
+
+    <div class="controls">
+      <button id="leftBtn">◀ 왼쪽</button>
+      <button id="rightBtn">오른쪽 ▶</button>
+      <button id="restartBtn">다시 시작</button>
+    </div>
+
+    <p class="help">
+      키보드 ← → 또는 A · D로 바구니를 움직이세요.<br>
+      떨어지는 공을 받아 점수를 올리고, 빨간 폭탄은 피하세요. 스페이스바는 일시정지입니다.
+    </p>
+  </div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+
+  const scoreEl = document.getElementById('score');
+  const bestEl = document.getElementById('best');
+  const lifeEl = document.getElementById('life');
+
+  const W = canvas.width;
+  const H = canvas.height;
+
+  let score = 0;
+  let life = 3;
+  let paused = false;
+  let gameOver = false;
+  let spawnTimer = 0;
+  let difficulty = 1;
+
+  let best = Number(localStorage.getItem('bounceBest') || 0);
+  bestEl.textContent = best;
+
+  const keys = { left: false, right: false };
+
+  const player = {
+    x: W / 2 - 65,
+    y: H - 58,
+    w: 130,
+    h: 24,
+    speed: 8
+  };
+
+  const balls = [];
+  const particles = [];
+
+  function resetGame() {
+    score = 0;
+    life = 3;
+    paused = false;
+    gameOver = false;
+    spawnTimer = 0;
+    difficulty = 1;
+    player.x = W / 2 - player.w / 2;
+    balls.length = 0;
+    particles.length = 0;
+    updateUI();
+  }
+
+  function updateUI() {
+    scoreEl.textContent = score;
+    lifeEl.textContent = life;
+    bestEl.textContent = best;
+  }
+
+  function spawnBall() {
+    const bombChance = Math.min(0.12 + score * 0.004, 0.32);
+    const isBomb = Math.random() < bombChance;
+    const r = isBomb ? 16 : 14 + Math.random() * 6;
+
+    balls.push({
+      x: r + Math.random() * (W - 2 * r),
+      y: -30,
+      r,
+      vy: 3.3 + Math.random() * 1.7 + difficulty * 0.28,
+      vx: (Math.random() - 0.5) * 0.9,
+      isBomb,
+      hue: Math.floor(Math.random() * 360)
+    });
+  }
+
+  function burst(x, y, color) {
+    for (let i = 0; i < 18; i++) {
+      particles.push({
+        x, y,
+        vx: (Math.random() - 0.5) * 6,
+        vy: (Math.random() - 0.8) * 6,
+        life: 28 + Math.random() * 18,
+        color
+      });
+    }
+  }
+
+  function circleRectCollision(ball, rect) {
+    const nearestX = Math.max(rect.x, Math.min(ball.x, rect.x + rect.w));
+    const nearestY = Math.max(rect.y, Math.min(ball.y, rect.y + rect.h));
+    const dx = ball.x - nearestX;
+    const dy = ball.y - nearestY;
+    return dx * dx + dy * dy < ball.r * ball.r;
+  }
+
+  function update() {
+    if (paused || gameOver) return;
+
+    if (keys.left) player.x -= player.speed;
+    if (keys.right) player.x += player.speed;
+    player.x = Math.max(0, Math.min(W - player.w, player.x));
+
+    difficulty = 1 + score / 12;
+
+    spawnTimer--;
+    if (spawnTimer <= 0) {
+      spawnBall();
+      spawnTimer = Math.max(20, 62 - Math.floor(score * 0.8));
+    }
+
+    for (let i = balls.length - 1; i >= 0; i--) {
+      const b = balls[i];
+      b.x += b.vx;
+      b.y += b.vy;
+
+      if (b.x - b.r < 0 || b.x + b.r > W) b.vx *= -1;
+
+      if (circleRectCollision(b, player)) {
+        if (b.isBomb) {
+          life--;
+          burst(b.x, b.y, '#fb7185');
+        } else {
+          score++;
+          burst(b.x, b.y, `hsl(${b.hue}, 90%, 55%)`);
+          if (score > best) {
+            best = score;
+            localStorage.setItem('bounceBest', String(best));
+          }
+        }
+        balls.splice(i, 1);
+        updateUI();
+      } else if (b.y - b.r > H) {
+        if (!b.isBomb) {
+          life--;
+          updateUI();
+        }
+        balls.splice(i, 1);
+      }
+    }
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy += 0.18;
+      p.life--;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    if (life <= 0) {
+      gameOver = true;
+    }
+  }
+
+  function drawBackground() {
+    ctx.clearRect(0, 0, W, H);
+
+    const sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, '#bfdbfe');
+    sky.addColorStop(0.68, '#e0f2fe');
+    sky.addColorStop(0.681, '#bbf7d0');
+    sky.addColorStop(1, '#86efac');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = 'rgba(255,255,255,.85)';
+    for (const c of [[110,90,34],[150,105,26],[720,80,30],[760,100,22]]) {
+      ctx.beginPath();
+      ctx.arc(c[0], c[1], c[2], 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = '#16a34a';
+    for (let x = 0; x < W; x += 38) {
+      ctx.beginPath();
+      ctx.moveTo(x, H);
+      ctx.lineTo(x + 20, H - 45 - Math.random() * 8);
+      ctx.lineTo(x + 42, H);
+      ctx.fill();
+    }
+  }
+
+  function drawPlayer() {
+    const grd = ctx.createLinearGradient(player.x, player.y, player.x, player.y + player.h);
+    grd.addColorStop(0, '#fef3c7');
+    grd.addColorStop(1, '#f59e0b');
+    ctx.fillStyle = grd;
+    ctx.strokeStyle = '#92400e';
+    ctx.lineWidth = 3;
+
+    ctx.beginPath();
+    ctx.roundRect(player.x, player.y, player.w, player.h, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(player.x + 16, player.y + player.h, 16, 8);
+    ctx.fillRect(player.x + player.w - 32, player.y + player.h, 16, 8);
+  }
+
+  function drawBalls() {
+    balls.forEach(b => {
+      ctx.save();
+      ctx.shadowBlur = 16;
+      ctx.shadowColor = b.isBomb ? '#fb7185' : `hsl(${b.hue}, 90%, 55%)`;
+
+      if (b.isBomb) {
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#111827';
+        ctx.fillRect(b.x - 3, b.y - b.r - 9, 6, 12);
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath();
+        ctx.arc(b.x + 2, b.y - b.r - 10, 4, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        const g = ctx.createRadialGradient(
+          b.x - b.r * .35, b.y - b.r * .35, 2,
+          b.x, b.y, b.r
+        );
+        g.addColorStop(0, '#ffffff');
+        g.addColorStop(0.15, `hsl(${b.hue}, 90%, 75%)`);
+        g.addColorStop(1, `hsl(${b.hue}, 90%, 48%)`);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    });
+  }
+
+  function drawParticles() {
+    particles.forEach(p => {
+      ctx.globalAlpha = Math.max(0, p.life / 46);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.x, p.y, 5, 5);
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  function drawOverlay() {
+    if (!paused && !gameOver) return;
+
+    ctx.fillStyle = 'rgba(15, 23, 42, .66)';
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 52px Arial';
+    ctx.fillText(gameOver ? '게임 오버' : '일시정지', W / 2, H / 2 - 25);
+
+    ctx.font = 'bold 24px Arial';
+    ctx.fillStyle = '#fde68a';
+    ctx.fillText(
+      gameOver ? `최종 점수: ${score}점` : '스페이스바를 눌러 계속하세요',
+      W / 2,
+      H / 2 + 25
+    );
+
+    if (gameOver) {
+      ctx.font = '20px Arial';
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillText('다시 시작 버튼 또는 Enter 키를 누르세요', W / 2, H / 2 + 70);
+    }
+  }
+
+  function draw() {
+    drawBackground();
+    drawPlayer();
+    drawBalls();
+    drawParticles();
+    drawOverlay();
+  }
+
+  function loop() {
+    update();
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  function setKey(direction, value) {
+    keys[direction] = value;
+  }
+
+  window.addEventListener('keydown', e => {
+    if (['ArrowLeft', 'ArrowRight', ' ', 'Enter'].includes(e.key)) e.preventDefault();
+    if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'a') setKey('left', true);
+    if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'd') setKey('right', true);
+    if (e.key === ' ') paused = !paused;
+    if (e.key === 'Enter' && gameOver) resetGame();
+  });
+
+  window.addEventListener('keyup', e => {
+    if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'a') setKey('left', false);
+    if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'd') setKey('right', false);
+  });
+
+  function bindHold(button, direction) {
+    const start = e => { e.preventDefault(); setKey(direction, true); };
+    const end = e => { e.preventDefault(); setKey(direction, false); };
+
+    button.addEventListener('mousedown', start);
+    button.addEventListener('mouseup', end);
+    button.addEventListener('mouseleave', end);
+    button.addEventListener('touchstart', start, { passive: false });
+    button.addEventListener('touchend', end, { passive: false });
+  }
+
+  bindHold(document.getElementById('leftBtn'), 'left');
+  bindHold(document.getElementById('rightBtn'), 'right');
+  document.getElementById('restartBtn').addEventListener('click', resetGame);
+
+  canvas.addEventListener('pointermove', e => {
+    if (e.buttons === 1 || e.pointerType === 'touch') {
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = W / rect.width;
+      player.x = (e.clientX - rect.left) * scaleX - player.w / 2;
+      player.x = Math.max(0, Math.min(W - player.w, player.x));
+    }
+  });
+
+  resetGame();
+  loop();
+})();
+</script>
+</body>
+</html>
+
+
